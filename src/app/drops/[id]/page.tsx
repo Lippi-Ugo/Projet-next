@@ -15,6 +15,7 @@ import { DropLocationMap } from "@/components/map/DropLocationMap";
 import { Badge } from "@/components/ui/badge";
 import { CommentForm } from "./comment-form";
 import { DeleteDropDialog } from "@/components/drops/delete-drop-dialog";
+import { ReportDropForm } from "@/components/drops/drop-form";
 
 type CommentSearch = {
   commentsPage?: string | string[];
@@ -167,10 +168,14 @@ async function DropContent({ params, searchParams }: { params: Promise<{ id: str
             />
           </div>
         </div>
-        {drop.isMine && (
+        {drop.isMine ? (
           <div className="flex flex-wrap items-center gap-4 border-t border-zinc-200 px-5 py-4 sm:px-8 dark:border-zinc-800">
             <Link href={`/drops/${drop.id}/edit`} prefetch={false} className="text-sm font-semibold text-blue-700 underline dark:text-blue-300">Modifier le drop</Link>
             <DeleteDropDialog dropId={drop.id} />
+          </div>
+        ) : (
+          <div className="border-t border-border px-5 py-3 sm:px-8">
+            <ReportDropForm dropId={drop.id} />
           </div>
         )}
       </article>
