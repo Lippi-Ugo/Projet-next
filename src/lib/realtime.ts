@@ -17,6 +17,8 @@ export type RealtimeEvents = {
     'comment:updated': { comment: Comment };
     'comment:deleted': { dropId: number; commentId: number };
     notification: DropNotification;
+    'drop:created': unknown;
+    'drop:deleted': unknown;
 };
 
 type EventName = keyof RealtimeEvents;
@@ -29,7 +31,8 @@ type ServerMessage =
     | { type: 'comment:created'; data: RealtimeEvents['comment:created'] }
     | { type: 'comment:updated'; data: RealtimeEvents['comment:updated'] }
     | { type: 'comment:deleted'; data: RealtimeEvents['comment:deleted'] }
-    | { type: 'notification'; data: DropNotification };
+    | { type: 'notification'; data: DropNotification }
+    | { type: 'drop:created' | 'drop:deleted'; data: unknown };
 
 const NO_RECONNECT = [4001, 4008, 4009];
 const CLOSE_DELAY_MS = 1000;
@@ -42,6 +45,8 @@ const listeners: { [Type in EventName]: Set<Listener<Type>> } = {
     'comment:updated': new Set(),
     'comment:deleted': new Set(),
     notification: new Set(),
+    'drop:created': new Set(),
+    'drop:deleted': new Set(),
 };
 const latest: Partial<RealtimeEvents> = {};
 const openListeners = new Set<() => void>();
@@ -67,7 +72,10 @@ async function connect() {
     try {
         const res = await fetch('/api/realtime/ticket',
             { method: 'POST' });
-        if (!res.ok) return;
+        if (!res.ok) {
+            if (consumers > 0 && (res.status === 429 || res.status >= 500)) scheduleReconnect();
+            return;
+        }
         const { url } = await res.json();
         if (consumers === 0 || socket) return;
         open(url);
@@ -86,7 +94,13 @@ function open(url: string) {
         openListeners.forEach((listener) => listener());
     };
     ws.onmessage = (event) => {
-        const message: ServerMessage = JSON.parse(event.data);
+        let message: ServerMessage;
+        try {
+            message = JSON.parse(event.data);
+        } catch {
+            return;
+        }
+        if (!message || typeof message.type !== 'string' || !message.data) return;
         if (message.type === 'hello') {
             publishOnline(message.data.online);
         } else if (message.type === 'presence:online') {
@@ -103,12 +117,17 @@ function open(url: string) {
             listeners['comment:deleted'].forEach((listener) => listener(message.data));
         } else if (message.type === 'notification') {
             listeners.notification.forEach((listener) => listener(message.data));
+        } else if (message.type === 'drop:created' || message.type === 'drop:deleted') {
+            listeners[message.type].forEach((listener) => listener(message.data));
         }
     };
     ws.onclose = (event) => {
-        if (socket === ws) {
-            socket = null;
-            delete latest['presence:online'];
+        if (socket !== ws) return;
+        socket = null;
+        delete latest['presence:online'];
+        if (consumers > 0 && event.code === 4001) {
+            // Le Route Handler doit recevoir une vraie navigation pour effacer le cookie.
+            window.location.replace('/login/session-expired');
         }
         if (consumers === 0 || NO_RECONNECT.includes(event.code)) return;
         scheduleReconnect();

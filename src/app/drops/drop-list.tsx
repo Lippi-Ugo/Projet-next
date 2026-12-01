@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { DropsExplorer } from "@/components/drops/DropsExplorer";
+import { DropsExplorer, LiveDrops } from "@/components/drops/DropsExplorer";
 import { apiGet } from "@/lib/api/client";
 import type { Category, DropPage } from "@/lib/api/types";
 
@@ -52,6 +52,7 @@ export async function DropList({
 
   return (
     <section aria-label="Résultats des drops">
+      <LiveDrops dropIds={data.items.map(({ id }) => id)} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
         <h2
           aria-live="polite"
