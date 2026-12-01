@@ -19,19 +19,11 @@ export class ApiError extends Error {
     }
 }
 
-export type RateLimitState = { retryAt?: number }
-
-export function rateLimitState(error: ApiError): RateLimitState & { error: string } {
-    const header = error.retryAfter?.trim()
-    const now = Date.now()
-    const retryAt = header && /^\d+$/.test(header)
-        ? now + Number(header) * 1000
-        : Date.parse(header ?? '')
-    if (!Number.isFinite(retryAt) || retryAt <= now) {
-        return { error: 'Trop de requêtes. Veuillez patienter avant de réessayer.' }
-    }
-    const seconds = Math.ceil((retryAt - now) / 1000)
-    return { error: `Trop de requêtes. Réessayez dans ${seconds} s.`, retryAt }
+export function rateLimitMessage(error: ApiError) {
+    const seconds = Number(error.retryAfter)
+    return seconds > 0 && Number.isFinite(seconds)
+        ? `Trop de requêtes. Réessayez dans ${seconds} s.`
+        : 'Trop de requêtes. Patientez avant de réessayer.'
 }
 
 function isErrorFields(value: unknown): value is ApiErrorResponse['error']['fields'] {
