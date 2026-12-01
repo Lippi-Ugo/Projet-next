@@ -1,7 +1,8 @@
-import Link from "next/link"
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ProfileAvatar } from "@/components/auth/profile-avatar";
 import { apiGet } from "@/lib/api/client";
-import { DropPage, Profile } from "@/lib/api/types";
+import type { DropPage, Profile } from "@/lib/api/types";
 import { requireSession } from "@/lib/session";
 
 const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
@@ -10,14 +11,23 @@ const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
     timeZone: "Europe/Paris",
 });
 
-export async function UserProfile({ params }: { params: Promise<{ username: string }> }) {
+export async function UserProfile({ params, searchParams }: {
+    params: Promise<{ username: string }>;
+    searchParams: Promise<{ page?: string }>;
+}) {
     const { username } = await params;
     const token = await requireSession();
 
-    const user = await apiGet<Profile>(`/users/${encodeURIComponent(username)}`, token,);
+    const user = await apiGet<Profile>(`/users/${encodeURIComponent(username)}`, token);
 
-    const query = new URLSearchParams({ author: user.username });
-    const { items } = await apiGet<DropPage>(`/drops?${query}`, token);
+    const requestedPage = Number((await searchParams).page ?? "1");
+    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const query = new URLSearchParams({ author: user.username, page: String(page) });
+    const { items, totalPages } = await apiGet<DropPage>(`/drops?${query}`, token);
+    const profilePath = `/users/${encodeURIComponent(user.username)}`;
+    const pageHref = (nextPage: number) => nextPage === 1 ? profilePath : `${profilePath}?page=${nextPage}`;
+    const lastPage = Math.max(1, totalPages);
+    if (page > lastPage) redirect(pageHref(lastPage));
 
     return (
         <>
@@ -70,6 +80,13 @@ export async function UserProfile({ params }: { params: Promise<{ username: stri
                             </li>
                         ))}
                     </ul>
+                )}
+                {totalPages > 1 && (
+                    <nav aria-label="Pagination des drops du profil" className="mt-4 flex flex-wrap items-center gap-3">
+                        {page > 1 && <Link className="inline-flex min-h-10 items-center rounded-sm px-2 underline focus-visible:outline-2" href={pageHref(page - 1)}>Précédent</Link>}
+                        <span>Page {page} sur {totalPages}</span>
+                        {page < totalPages && <Link className="inline-flex min-h-10 items-center rounded-sm px-2 underline focus-visible:outline-2" href={pageHref(page + 1)}>Suivant</Link>}
+                    </nav>
                 )}
             </section>
         </>
