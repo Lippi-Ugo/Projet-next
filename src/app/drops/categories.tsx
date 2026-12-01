@@ -5,14 +5,23 @@ export function Categories({
   categories,
   q = "",
   selected,
+  popular,
+  bbox,
+  near,
 }: {
   categories: Category[];
   q?: string;
   selected?: Category["id"];
+  popular: boolean;
+  bbox?: string;
+  near?: string;
 }) {
   return categories.map((category) => {
     const params = new URLSearchParams({ cat: category.id });
     if (q) params.set("q", q);
+    if (popular) params.set("sort", "popular");
+    if (bbox) params.set("bbox", bbox);
+    if (near) params.set("near", near);
     const isSelected = selected === category.id;
 
     return (

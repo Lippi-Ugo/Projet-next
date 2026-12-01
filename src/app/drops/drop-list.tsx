@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { DropsExplorer } from "@/components/drops/DropsExplorer";
 import { apiGet } from "@/lib/api/client";
 import type { Category, DropPage } from "@/lib/api/types";
@@ -9,17 +10,26 @@ export async function DropList({
   categories,
   page = 1,
   token,
+  popular,
+  bbox,
+  near,
 }: {
   q?: string;
   category?: Category["id"];
   categories: Category[];
   page?: number;
   token: string;
+  popular: boolean;
+  bbox?: string;
+  near?: string;
 }) {
   const categoryLabels = new Map(categories.map(({ id, label }) => [id, label]));
   const params = new URLSearchParams({ page: String(page), pageSize: "20" });
   if (q) params.set("q", q);
   if (category) params.set("category", category);
+  if (popular) params.set("sort", "popular");
+  if (bbox) params.set("bbox", bbox);
+  if (near) params.set("near", near);
 
   const data = await apiGet<DropPage>(
     `/drops?${params.toString()}`,
@@ -29,10 +39,16 @@ export async function DropList({
     const next = new URLSearchParams();
     if (q) next.set("q", q);
     if (category) next.set("cat", category);
+    if (popular) next.set("sort", "popular");
+    if (bbox) next.set("bbox", bbox);
+    if (near) next.set("near", near);
     if (nextPage > 1) next.set("page", String(nextPage));
     const query = next.toString();
     return query ? `/drops?${query}` : "/drops";
   };
+
+  const lastPage = Math.max(1, data.totalPages);
+  if (page > lastPage) redirect(pageHref(lastPage));
 
   return (
     <section aria-label="Résultats des drops">
@@ -56,10 +72,10 @@ export async function DropList({
       {data.items.length === 0 ? (
         <div className="mt-5 rounded-2xl border border-zinc-200 bg-white px-5 py-12 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
           <p className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-            Aucun drop trouvé
+            {bbox ? "Aucun drop trouvé dans cette zone" : near ? "Aucun drop à proximité" : "Aucun drop trouvé"}
           </p>
           <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            Essayez un autre terme ou choisissez une autre catégorie.
+            {bbox || near ? "Retirez le filtre de position pour élargir la recherche." : "Essayez un autre terme ou choisissez une autre catégorie."}
           </p>
         </div>
       ) : (
