@@ -1,3 +1,7 @@
+"use client";
+
+import { useState } from "react";
+import { ImageOff } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import type { Drop } from "@/lib/api/types";
@@ -56,16 +60,8 @@ export function DropCard({
 
         <DropExcerpt content={drop.content} />
 
-        {drop.imageUrl && (
-          <Image
-            src={drop.imageUrl}
-            alt={`Image du drop « ${drop.title} »`}
-            width={1200}
-            height={800}
-            unoptimized
-            sizes="(max-width: 640px) 100vw, 768px"
-            className="mt-5 max-h-112 w-full rounded-2xl bg-zinc-100 object-cover dark:bg-zinc-800"
-          />
+        {(drop.imageUrl || drop.category === "photo") && (
+          <DropImage src={drop.imageUrl} title={drop.title} className="mt-5 max-h-112" />
         )}
 
         <footer className="mt-6 flex flex-col gap-4 border-t border-zinc-100 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
@@ -76,7 +72,9 @@ export function DropCard({
             <LikeButton
               dropId={drop.id}
               liked={drop.likedByMe}
+              disliked={drop.dislikedByMe}
               likesCount={drop.likesCount}
+              dislikesCount={drop.dislikesCount}
             />
             <span className="inline-flex min-h-9 items-center px-2.5">
               {drop.commentsCount} commentaire
@@ -86,5 +84,35 @@ export function DropCard({
         </footer>
       </article>
     </li>
+  );
+}
+
+
+export function DropImage({ src, title, className }: {
+  src: string | null;
+  title: string;
+  className: string;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  if (!src || failedSrc === src) {
+    return (
+      <div className={`flex aspect-video w-full items-center justify-center gap-2 rounded-2xl bg-muted text-sm font-medium text-muted-foreground ${className}`}>
+        <ImageOff className="size-5" aria-hidden="true" />
+        <span>{src ? "Impossible de charger l’image" : "Photo indisponible"}</span>
+      </div>
+    );
+  }
+
+  return (
+    <Image
+      src={src}
+      alt={`Photo du drop « ${title} »`}
+      width={1200}
+      height={800}
+      unoptimized
+      onError={() => setFailedSrc(src)}
+      className={`aspect-video w-full rounded-2xl object-cover ${className}`}
+    />
   );
 }

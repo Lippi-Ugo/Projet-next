@@ -3,8 +3,7 @@ import { Suspense } from "react";
 import { apiGet } from "@/lib/api/client";
 import type { Category } from "@/lib/api/types";
 import { requireSession } from "@/lib/session";
-import { DropFields } from "@/components/drops/drop-form";
-import { SubmitButton } from "@/components/drops/submit-button";
+import { DropForm } from "@/components/drops/drop-form";
 import { createDrop } from "./actions";
 
 export const metadata = { title: "Déposer un drop" };
@@ -12,12 +11,7 @@ export const metadata = { title: "Déposer un drop" };
 async function ProtectedForm() {
   const token = await requireSession();
   const categories = await apiGet<Category[]>("/categories", token);
-  return (
-    <form action={createDrop} className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
-      <DropFields categories={categories} />
-      <SubmitButton />
-    </form>
-  );
+  return <DropForm action={createDrop} categories={categories} />;
 }
 
 export default function NewDropPage() {

@@ -1,10 +1,9 @@
 "use client";
 
-import { useFormStatus } from "react-dom";
+import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -16,6 +15,8 @@ import {
 import { deleteDrop } from "@/app/drops/actions";
 
 export function DeleteDropDialog({ dropId }: { dropId: number }) {
+  const [error, submit, pending] = useActionState(deleteDrop.bind(null, dropId), "");
+
   return (
     <AlertDialog>
       <AlertDialogTrigger render={<Button variant="ghost" className="text-destructive" />}>
@@ -26,23 +27,16 @@ export function DeleteDropDialog({ dropId }: { dropId: number }) {
           <AlertDialogTitle>Supprimer ce drop ?</AlertDialogTitle>
           <AlertDialogDescription>La suppression est définitive.</AlertDialogDescription>
         </AlertDialogHeader>
-        <form action={deleteDrop.bind(null, dropId)}>
-          <DeleteDropButtons />
+        <form action={submit} aria-busy={pending}>
+          {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button" disabled={pending}>Annuler</AlertDialogCancel>
+            <Button type="submit" variant="destructive" disabled={pending}>
+              {pending ? "Suppression…" : "Supprimer"}
+            </Button>
+          </AlertDialogFooter>
         </form>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-function DeleteDropButtons() {
-  const { pending } = useFormStatus();
-
-  return (
-    <AlertDialogFooter>
-      <AlertDialogCancel type="button" disabled={pending}>Annuler</AlertDialogCancel>
-      <AlertDialogAction type="submit" variant="destructive" disabled={pending}>
-        {pending ? "Suppression…" : "Supprimer"}
-      </AlertDialogAction>
-    </AlertDialogFooter>
   );
 }

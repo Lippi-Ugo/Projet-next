@@ -1,52 +1,81 @@
 "use client";
 
 import { useActionState, useOptimistic, useState } from "react";
-import { toggleLike } from "@/app/drops/actions";
+import { reactToComment, reactToDrop } from "@/app/drops/actions";
 import { useRealtimeEvent } from "@/hooks/use-realtime-event";
+import type { Comment } from "@/lib/api/types";
 
-type LikeCount = { likesCount: number };
+type Reaction = "like" | "dislike" | null;
+type ReactionCounts = { likesCount: number; dislikesCount: number };
 
-export function LikeButton({ dropId, liked, likesCount }: { dropId: number; liked: boolean; likesCount: number }) {
-    const [liveCount, setLiveCount] = useState<LikeCount | null>(null);
+export function LikeButton({ dropId, liked, disliked, likesCount, dislikesCount }: {
+    dropId: number;
+    liked: boolean;
+    disliked: boolean;
+    likesCount: number;
+    dislikesCount: number;
+}) {
+    const [liveCount, setLiveCount] = useState<ReactionCounts | null>(null);
+    const reaction = liked ? "like" : disliked ? "dislike" : null;
 
     useRealtimeEvent("like:updated", (data) => {
         if (data.dropId === dropId) setLiveCount(data);
     });
 
-    const [optimistic, toggle] = useOptimistic(
-        { liked, likesCount: liveCount?.likesCount ?? likesCount, liveCount },
-        (current, click: { liked: boolean; previousCount: LikeCount | null }) => {
-            // Dès qu’un total arrive du serveur, il remplace le calcul optimiste.
-            const predictCount = current.liveCount === click.previousCount && current.liked !== click.liked;
+    const [optimistic, setOptimistic] = useOptimistic(
+        { reaction, likesCount: liveCount?.likesCount ?? likesCount, dislikesCount: liveCount?.dislikesCount ?? dislikesCount, liveCount },
+        (current, click: { reaction: Reaction; previousCount: ReactionCounts | null }) => {
+            // Si le serveur a déjà envoyé un total, on le garde.
+            if (current.liveCount !== click.previousCount) return { ...current, reaction: click.reaction };
             return {
                 ...current,
-                liked: click.liked,
-                likesCount: predictCount
-                    ? Math.max(0, current.likesCount + (click.liked ? 1 : -1))
-                    : current.likesCount,
+                reaction: click.reaction,
+                likesCount: Math.max(0, current.likesCount - Number(current.reaction === "like") + Number(click.reaction === "like")),
+                dislikesCount: Math.max(0, current.dislikesCount - Number(current.reaction === "dislike") + Number(click.reaction === "dislike")),
             };
         },
     );
-    const [, action, pending] = useActionState(async () => {
-        toggle({ liked: !liked, previousCount: liveCount });
-        const result = await toggleLike(dropId, liked);
-        setLiveCount((current) => current === liveCount ? result : current);
-    }, undefined);
+
+    const [error, action, pending] = useActionState(async (_previousError: string, form: FormData) => {
+        const clicked = form.get("reaction");
+        if (clicked !== "like" && clicked !== "dislike") return "Choisis une réaction.";
+        const remove = clicked === reaction;
+        setOptimistic({ reaction: remove ? null : clicked, previousCount: liveCount });
+        const { result, error } = await reactToDrop(dropId, clicked, remove);
+        if (result) setLiveCount((current) => current === liveCount ? result : current);
+        return error ?? "";
+    }, "");
 
     return (
-        <form action={action}>
-            <button
-                type="submit"
-                disabled={pending}
-                aria-pressed={optimistic.liked}
-                aria-label={`${optimistic.liked ? "Retirer le j’aime" : "Aimer"} (${optimistic.likesCount})`}
-                className="inline-flex min-h-9 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-zinc-800 transition-colors hover:bg-blue-100 hover:text-blue-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800 dark:text-zinc-200 dark:hover:bg-blue-950 dark:hover:text-blue-100"
-            >
-                <span aria-hidden="true" className={optimistic.liked ? "text-red-700 dark:text-red-300" : undefined}>
-                    {optimistic.liked ? "♥" : "♡"}
-                </span>
-                <span>{optimistic.likesCount} j’aime</span>
+        <form action={action} aria-busy={pending} className="flex flex-wrap items-center gap-1">
+            <button type="submit" name="reaction" value="like" disabled={pending} aria-pressed={optimistic.reaction === "like"} className={reactionClass}>
+                <span aria-hidden="true" className="mr-1">{optimistic.reaction === "like" ? "♥" : "♡"}</span>
+                J’aime ({optimistic.likesCount})
             </button>
+            <button type="submit" name="reaction" value="dislike" disabled={pending} aria-pressed={optimistic.reaction === "dislike"} className={reactionClass}>
+                Je n’aime pas ({optimistic.dislikesCount})
+            </button>
+            {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
+        </form>
+    );
+}
+
+const reactionClass = "min-h-10 rounded-lg border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground disabled:opacity-60";
+
+export function CommentReactions({ comment }: { comment: Comment }) {
+    const { id, likedByMe, dislikedByMe, likesCount, dislikesCount } = comment;
+    const currentReaction = likedByMe ? "like" : dislikedByMe ? "dislike" : null;
+    const [error, action, pending] = useActionState(reactToComment.bind(null, id, currentReaction), "");
+
+    return (
+        <form action={action} aria-busy={pending} className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="submit" name="reaction" value="like" disabled={pending} aria-pressed={likedByMe} className={reactionClass}>
+                J’aime ({likesCount})
+            </button>
+            <button type="submit" name="reaction" value="dislike" disabled={pending} aria-pressed={dislikedByMe} className={reactionClass}>
+                Je n’aime pas ({dislikesCount})
+            </button>
+            {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
         </form>
     );
 }

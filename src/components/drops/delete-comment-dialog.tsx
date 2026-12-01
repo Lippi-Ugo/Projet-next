@@ -1,11 +1,10 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
-import { useFormStatus } from "react-dom";
+import { useActionState, useState } from "react";
 import { deleteComment } from "@/app/drops/actions";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -17,8 +16,15 @@ import {
 import { Button } from "@/components/ui/button";
 
 export function DeleteCommentDialog({ commentId }: { commentId: number }) {
+  const [open, setOpen] = useState(false);
+  const [error, submit, pending] = useActionState(async () => {
+    const message = await deleteComment(commentId);
+    if (!message) setOpen(false);
+    return message;
+  }, "");
+
   return (
-    <AlertDialog>
+    <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger
         aria-label="Supprimer le commentaire"
         title="Supprimer le commentaire"
@@ -37,23 +43,16 @@ export function DeleteCommentDialog({ commentId }: { commentId: number }) {
           <AlertDialogTitle>Supprimer ce commentaire ?</AlertDialogTitle>
           <AlertDialogDescription>La suppression est définitive.</AlertDialogDescription>
         </AlertDialogHeader>
-        <form action={deleteComment.bind(null, commentId)}>
-          <DeleteCommentButtons />
+        <form action={submit} aria-busy={pending}>
+          {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button" disabled={pending}>Annuler</AlertDialogCancel>
+            <Button type="submit" variant="destructive" disabled={pending}>
+              {pending ? "Suppression…" : "Supprimer"}
+            </Button>
+          </AlertDialogFooter>
         </form>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-function DeleteCommentButtons() {
-  const { pending } = useFormStatus();
-
-  return (
-    <AlertDialogFooter>
-      <AlertDialogCancel type="button" disabled={pending}>Annuler</AlertDialogCancel>
-      <AlertDialogAction type="submit" variant="destructive" disabled={pending}>
-        {pending ? "Suppression…" : "Supprimer"}
-      </AlertDialogAction>
-    </AlertDialogFooter>
   );
 }

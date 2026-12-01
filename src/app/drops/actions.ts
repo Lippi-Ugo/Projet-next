@@ -1,48 +1,113 @@
-﻿'use server'
+'use server'
 
 import { refresh, revalidatePath } from 'next/cache'
-import { notFound, redirect, RedirectType } from 'next/navigation'
-import { ApiError, apiDelete, apiPatch, apiPost } from '@/lib/api/client'
+import { notFound, redirect, RedirectType, unstable_rethrow } from 'next/navigation'
+import { ApiError, apiDelete, apiPatch, apiPost, rateLimitMessage } from '@/lib/api/client'
 import type { Drop, LikeState } from '@/lib/api/types'
 import { requireSession } from '@/lib/session'
-import { readDropForm } from './drop-form-data'
+import { readDropForm, validateDrop, type DropFormState } from './drop-form-data'
 
-export async function toggleLike(dropId: number, liked: boolean) {
+export async function reactToDrop(dropId: number, reaction: 'like' | 'dislike', remove: boolean) {
     const token = await requireSession()
     if (!Number.isSafeInteger(dropId) || dropId < 1) notFound()
+    if (reaction !== 'like' && reaction !== 'dislike') return { error: 'Choisis une réaction.' }
 
-    const path = `/drops/${dropId}/like`
-    const response = liked ? await apiDelete(path, token) : await apiPost(path, undefined, token)
-    const result = (await response.json()) as LikeState
-    refresh()
-    return result
+    const path = `/drops/${dropId}/${reaction}`
+    try {
+        const response = remove ? await apiDelete(path, token) : await apiPost(path, undefined, token)
+        const result = (await response.json()) as LikeState
+        refresh()
+        return { result }
+    } catch (error) {
+        unstable_rethrow(error)
+        return { error: error instanceof ApiError && error.status === 429
+            ? rateLimitMessage(error)
+            : 'Impossible d’enregistrer la réaction.' }
+    }
 }
 
-export async function addComment(dropId: number, form: FormData) {
+export type CommentState = { error?: string; content?: string; published?: boolean }
+
+export async function addComment(dropId: number, parentId: number | undefined, _previous: CommentState, form: FormData): Promise<CommentState> {
     const token = await requireSession()
     if (!Number.isSafeInteger(dropId) || dropId < 1) notFound()
+    if (parentId !== undefined && (!Number.isSafeInteger(parentId) || parentId < 1)) notFound()
 
-    const content = String(form.get('content') ?? '').trim()
-    if (!content) return
+    const value = form.get('content')
+    const draft = typeof value === 'string' ? value : ''
+    const content = draft.trim()
+    if (!content || content.length > 500) {
+        return { error: 'Saisis entre 1 et 500 caractères.', content: draft }
+    }
 
-    await apiPost(`/drops/${dropId}/comments`, { content }, token)
+    try {
+        // JSON.stringify omet parentId pour un commentaire de premier niveau.
+        await apiPost(`/drops/${dropId}/comments`, { content, parentId }, token)
+    } catch (error) {
+        unstable_rethrow(error)
+        if (error instanceof ApiError) {
+            if (error.status === 429) return { error: rateLimitMessage(error), content: draft }
+            if (error.status < 500) {
+                return { error: error.fields.content?.[0] ?? error.fields.parentId?.[0] ?? error.apiMessage ?? 'Commentaire refusé.', content: draft }
+            }
+        }
+        return { error: 'Impossible de confirmer la publication. Vérifie la liste avant de réessayer.', content: draft }
+    }
     refresh()
+    return { published: true }
 }
 
 export async function deleteComment(commentId: number) {
     const token = await requireSession()
     if (!Number.isSafeInteger(commentId) || commentId < 1) notFound()
 
-    await apiDelete(`/comments/${commentId}`, token, { allowMissing: true })
+    try {
+        await apiDelete(`/comments/${commentId}`, token, { allowMissing: true })
+    } catch (error) {
+        unstable_rethrow(error)
+        if (error instanceof ApiError && error.status === 429) return rateLimitMessage(error)
+        if (error instanceof ApiError && error.status === 403) return error.apiMessage ?? 'Tu ne peux pas supprimer ce commentaire.'
+        return 'Impossible de confirmer la suppression du commentaire.'
+    }
     refresh()
+    return ''
 }
 
-export async function updateDrop(drop: Drop, form: FormData) {
+export async function reactToComment(
+    commentId: number,
+    currentReaction: 'like' | 'dislike' | null,
+    _previousError: string,
+    form: FormData,
+) {
+    const token = await requireSession()
+    if (!Number.isSafeInteger(commentId) || commentId < 1) notFound()
+    const reaction = form.get('reaction')
+    if (reaction !== 'like' && reaction !== 'dislike') return 'Choisis une réaction.'
+
+    const path = `/comments/${commentId}/${reaction}`
+    try {
+        if (reaction === currentReaction) await apiDelete(path, token)
+        else await apiPost(path, undefined, token)
+    } catch (error) {
+        unstable_rethrow(error)
+        if (error instanceof ApiError && error.status === 429) return rateLimitMessage(error)
+        if (error instanceof ApiError && error.status === 403 && error.apiMessage) return error.apiMessage
+        return 'Impossible d’enregistrer la réaction. Réessaie dans un instant.'
+    }
+
+    refresh()
+    return ''
+}
+
+export async function updateDrop(drop: Drop, _previous: DropFormState, form: FormData): Promise<DropFormState> {
     const token = await requireSession()
     if (!Number.isSafeInteger(drop.id) || drop.id < 1) notFound()
 
     const path = `/drops/${drop.id}`
-    const { title, content, category, imageUrl, lat, lng } = readDropForm(form)
+    const body = readDropForm(form)
+    const fields = validateDrop(body)
+    if (Object.keys(fields).length) return { fields }
+    const { title, content, category, imageUrl, lat, lng } = body
     const changes = {
         ...(title !== drop.title && { title }),
         ...(content !== (drop.content ?? '') && { content }),
@@ -55,10 +120,12 @@ export async function updateDrop(drop: Drop, form: FormData) {
         try {
             await apiPatch(path, changes, token)
         } catch (error) {
-            if (error instanceof ApiError && error.status === 422) {
-                return Object.values(error.fields).flat().join(' ') || 'Vérifiez les champs du formulaire.'
+            unstable_rethrow(error)
+            if (error instanceof ApiError && error.status === 429) return { error: rateLimitMessage(error) }
+            if (error instanceof ApiError && error.status < 500) {
+                return { error: error.apiMessage, fields: error.fields }
             }
-            throw error
+            return { error: 'Impossible de confirmer la modification. Vérifie le drop avant de réessayer.' }
         }
         revalidatePath('/drops')
         revalidatePath(path)
@@ -72,7 +139,14 @@ export async function deleteDrop(dropId: number) {
     if (!Number.isSafeInteger(dropId) || dropId < 1) notFound()
 
     const path = `/drops/${dropId}`
-    await apiDelete(path, token)
+    try {
+        await apiDelete(path, token, { allowMissing: true })
+    } catch (error) {
+        unstable_rethrow(error)
+        if (error instanceof ApiError && error.status === 429) return rateLimitMessage(error)
+        if (error instanceof ApiError && error.status === 403) return error.apiMessage ?? 'Tu ne peux pas supprimer ce drop.'
+        return 'Impossible de confirmer la suppression du drop.'
+    }
     revalidatePath('/drops')
     revalidatePath(path)
     redirect('/drops')
