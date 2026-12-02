@@ -1,13 +1,12 @@
 'use server'
 import {revalidatePath} from 'next/cache'
 import {redirect} from 'next/navigation'
-import {ApiError, apiPost, rateLimitState} from '@/lib/api/client'
+import {ApiError, apiPost, rateLimitMessage} from '@/lib/api/client'
 import {clearSession, getSession, setSession} from '@/lib/session'
 import type {AuthResponse, RegisterRequest} from '@/lib/api/types'
 
 export type LoginState = {
     error?: string
-    retryAt?: number
     invalidCredentials?: boolean
     fields?: Record<string, string[]>
     values?: { login: string }
@@ -15,13 +14,11 @@ export type LoginState = {
 
 export type RegisterState = {
     error?: string
-    retryAt?: number
     fields?: Record<string, string[]>
     values?: Pick<RegisterRequest, 'username' | 'email' | 'displayName'>
 }
 
 export async function login(_prev: LoginState, form: FormData): Promise<LoginState> {
-    if (_prev.retryAt && _prev.retryAt > Date.now()) return _prev
     const loginValue = form.get('login')
     const password = form.get('password')
     if (typeof loginValue !== 'string' || typeof password !== 'string') {
@@ -48,7 +45,7 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
                 return { error: 'La connexion a été refusée.', values }
             }
             if (error.status === 429) {
-                return { ...rateLimitState(error), values }
+                return { error: rateLimitMessage(error), values }
             }
             if (error.status === 409 || error.status === 422) {
                 return {
@@ -82,7 +79,6 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
 }
 
 export async function register(_prev: RegisterState, form: FormData): Promise<RegisterState> {
-    if (_prev.retryAt && _prev.retryAt > Date.now()) return _prev
     const username = form.get('username')
     const email = form.get('email')
     const password = form.get('password')
@@ -123,7 +119,7 @@ export async function register(_prev: RegisterState, form: FormData): Promise<Re
                 return { error: 'La création du compte a été refusée.', values }
             }
             if (error.status === 429) {
-                return { ...rateLimitState(error), values }
+                return { error: rateLimitMessage(error), values }
             }
             if (error.status >= 500) {
                 return { error: 'Le service d’inscription est indisponible. Réessayez plus tard.', values }
@@ -154,10 +150,8 @@ export async function logout() {
     if (token) {
         try {
             await apiPost('/auth/logout', undefined, token)
-        } catch (error) {
-            if (!(error instanceof ApiError && error.status === 401)) {
-                throw error
-            }
+        } catch {
+            // Le cookie local doit pouvoir être effacé même si l’API ne répond pas.
         }
     }
 

@@ -31,15 +31,17 @@ export default function DropLocationMapView({ location, category, onChange }: Dr
     markerRef.current = marker;
 
     if (onChange) {
-      marker.on("dragend", () => {
-        const point = marker.getLatLng();
+      function choosePosition(point: L.LatLng) {
         const wrapped = point.wrap();
         const lat = Number(wrapped.lat.toFixed(6));
         const lng = Number(wrapped.lng.toFixed(6));
         if (point.lng < -180 || point.lng > 180) map.panTo(wrapped, { animate: false });
         marker.setLatLng([lat, lng]);
-        onChange({ lat, lng });
-      });
+        onChange?.({ lat, lng });
+      }
+
+      map.on("click", (event) => choosePosition(event.latlng));
+      marker.on("dragend", () => choosePosition(marker.getLatLng()));
     }
 
     return () => {
