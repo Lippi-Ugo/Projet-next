@@ -26,6 +26,35 @@ export async function reactToDrop(dropId: number, reaction: 'like' | 'dislike', 
     }
 }
 
+export async function reportDrop(dropId: number, _previousError: string, form: FormData): Promise<string> {
+    const token = await requireSession()
+    if (!Number.isSafeInteger(dropId) || dropId < 1) notFound()
+
+    const reason = form.get('reason')
+    const value = form.get('details')
+    const details = typeof value === 'string' ? value : ''
+    if (reason !== 'spam' && reason !== 'offensive' && reason !== 'personal_info' && reason !== 'other') {
+        return 'Choisis un motif de signalement.'
+    }
+
+    try {
+        await apiPost(`/drops/${dropId}/report`, { reason, details: details.trim() || undefined }, token)
+    } catch (error) {
+        unstable_rethrow(error)
+        if (error instanceof ApiError && error.status === 429) {
+            return rateLimitMessage(error)
+        }
+        if (error instanceof ApiError && error.status < 500) {
+            return error.fields.details?.[0] ?? error.fields.reason?.[0] ?? error.apiMessage ?? 'Signalement refusé.'
+        }
+        return 'Impossible de confirmer le signalement. Réessaie dans un instant.'
+    }
+
+    // Un signalement accepté peut masquer le drop. La liste reste accessible.
+    revalidatePath('/drops')
+    redirect('/drops?reported=1', RedirectType.replace)
+}
+
 export type CommentState = { error?: string; content?: string; published?: boolean }
 
 export async function addComment(dropId: number, parentId: number | undefined, _previous: CommentState, form: FormData): Promise<CommentState> {

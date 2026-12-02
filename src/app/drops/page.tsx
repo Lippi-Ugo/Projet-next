@@ -15,6 +15,7 @@ type Search = {
   sort?: string | string[];
   bbox?: string | string[];
   near?: string | string[];
+  reported?: string | string[];
 };
 
 const first = (value: string | string[] | undefined) =>
@@ -85,6 +86,11 @@ async function DropsContent({ searchParams }: { searchParams: Promise<Search> })
 
   return (
     <>
+      {first(params.reported) === "1" && (
+        <p role="status" className="mb-5 rounded-xl border border-border bg-muted px-4 py-3 text-sm font-medium">
+          Signalement envoyé.
+        </p>
+      )}
       <header className="mb-8">
         <p className="inline-flex rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.12em] text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100">
           À découvrir

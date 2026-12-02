@@ -12,10 +12,50 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { DropFormState } from "@/app/drops/drop-form-data";
+import { reportDrop } from "@/app/drops/actions";
+import { Button } from "@/components/ui/button";
 import { SubmitButton } from "./submit-button";
 import { LocationField } from "./location-field";
 
 const inputClass = "w-full rounded-lg border border-zinc-400 bg-white px-3 py-2 focus-visible:outline-2 focus-visible:outline-blue-700 dark:border-zinc-600 dark:bg-zinc-950";
+
+export function ReportDropForm({ dropId }: { dropId: number }) {
+  const [error, submit, pending] = useActionState(reportDrop.bind(null, dropId), "");
+
+  return (
+    <details className="w-full">
+      <summary className="w-fit cursor-pointer rounded-sm py-2 text-sm font-medium underline focus-visible:outline-2 focus-visible:outline-offset-2">
+        Signaler ce drop
+      </summary>
+      <form
+        action={submit}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (pending) return;
+          const data = new FormData(event.currentTarget);
+          startTransition(() => submit(data));
+        }}
+        aria-busy={pending}
+        className="max-w-md space-y-3 pb-2 pt-3"
+      >
+        <fieldset disabled={pending} className="space-y-2">
+          <label htmlFor="report-reason" className="block text-sm font-semibold">Motif du signalement</label>
+          <select id="report-reason" name="reason" required defaultValue="" className={inputClass}>
+            <option value="">Choisir un motif</option>
+            <option value="spam">Spam</option>
+            <option value="offensive">Contenu offensant</option>
+            <option value="personal_info">Informations personnelles</option>
+            <option value="other">Autre</option>
+          </select>
+          <label htmlFor="report-details" className="block text-sm font-semibold">Précisions (facultatif)</label>
+          <textarea id="report-details" name="details" rows={3} className={inputClass} />
+        </fieldset>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <Button type="submit" disabled={pending}>{pending ? "Envoi…" : "Envoyer le signalement"}</Button>
+      </form>
+    </details>
+  );
+}
 
 export function DropForm({ action, categories, drop }: {
   action: (previous: DropFormState, form: FormData) => Promise<DropFormState>;
