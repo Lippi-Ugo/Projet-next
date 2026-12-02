@@ -33,7 +33,7 @@ export function DropCard({
       data-active={active || undefined}
       onMouseMove={onActivate}
       onFocus={onActivate}
-      className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm transition-colors hover:border-blue-500 data-[active]:border-blue-500 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-blue-400 dark:data-[active]:border-blue-400"
+      className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm transition-colors hover:border-blue-500 data-active:border-blue-500 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-blue-400 dark:data-active:border-blue-400"
     >
       <article className="p-5 sm:p-7">
         <header>
