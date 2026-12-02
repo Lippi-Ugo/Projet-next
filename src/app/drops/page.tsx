@@ -12,6 +12,9 @@ type Search = {
   q?: string | string[];
   cat?: string | string[];
   page?: string | string[];
+  sort?: string | string[];
+  bbox?: string | string[];
+  near?: string | string[];
 };
 
 const first = (value: string | string[] | undefined) =>
@@ -45,6 +48,17 @@ async function DropsContent({ searchParams }: { searchParams: Promise<Search> })
   const token = await requireSession();
   const params = await searchParams;
   const q = first(params.q)?.trim() ?? "";
+  const popular = first(params.sort) === "popular";
+  const rawBox = first(params.bbox);
+  const parts = rawBox?.split(",") ?? [];
+  const [west, south, east, north] = parts.map(Number);
+  const bbox = parts.length === 4 && parts.every((part) => part.trim() !== "") &&
+    west >= -180 && east <= 180 && south >= -90 && north <= 90 &&
+    west < east && south < north ? parts.join(",") : undefined;
+  const coordinates = first(params.near)?.split(",") ?? [];
+  const [lat, lng] = coordinates.map(Number);
+  const near = !bbox && coordinates.length === 2 && coordinates.every((part) => part.trim() !== "") &&
+    Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? `${lat},${lng}` : undefined;
   const categories = await apiGet<Category[]>("/categories", token);
   const category = categories.find(({ id }) => id === first(params.cat))?.id;
   const requestedPage = Number(first(params.page) ?? "1");
@@ -54,7 +68,20 @@ async function DropsContent({ searchParams }: { searchParams: Promise<Search> })
       : 1;
   const all = new URLSearchParams();
   if (q) all.set("q", q);
+  if (popular) all.set("sort", "popular");
+  if (bbox) all.set("bbox", bbox);
+  if (near) all.set("near", near);
   const allHref = all.size ? `/drops?${all.toString()}` : "/drops";
+
+  function filterHref(sort: "recent" | "popular", keepLocation = true) {
+    const query = new URLSearchParams();
+    if (q) query.set("q", q);
+    if (category) query.set("cat", category);
+    if (sort === "popular") query.set("sort", sort);
+    if (keepLocation && bbox) query.set("bbox", bbox);
+    if (keepLocation && near) query.set("near", near);
+    return query.size ? `/drops?${query}` : "/drops";
+  }
 
   return (
     <>
@@ -97,16 +124,29 @@ async function DropsContent({ searchParams }: { searchParams: Promise<Search> })
             >
               Toutes
             </Link>
-            <Categories categories={categories} q={q} selected={category} />
+            <Categories categories={categories} q={q} selected={category} popular={popular} bbox={bbox} near={near} />
           </nav>
         </div>
+        <nav aria-label="Trier les drops" className="flex flex-wrap gap-2">
+          <Link href={filterHref("recent")} aria-current={!popular ? "page" : undefined} className="inline-flex min-h-10 items-center rounded-full border border-border px-4 text-sm font-semibold hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground">
+            {near ? "Les plus proches" : "Récents"}
+          </Link>
+          <Link href={filterHref("popular")} aria-current={popular ? "page" : undefined} className="inline-flex min-h-10 items-center rounded-full border border-border px-4 text-sm font-semibold hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground">
+            Populaires
+          </Link>
+        </nav>
+        {(bbox || near) && (
+          <Link href={filterHref(popular ? "popular" : "recent", false)} className="inline-flex min-h-10 items-center rounded-sm text-sm underline focus-visible:outline-2 focus-visible:outline-offset-2">
+            {bbox ? "Retirer le filtre de zone" : "Retirer le filtre de proximité"}
+          </Link>
+        )}
       </section>
 
       <Suspense
-        key={`${q}:${category ?? ""}:${page}`}
+        key={`${q}:${category ?? ""}:${popular}:${page}:${bbox ?? near ?? ""}`}
         fallback={<DropListSkeleton />}
       >
-        <DropList q={q} category={category} categories={categories} page={page} token={token} />
+        <DropList q={q} category={category} categories={categories} page={page} token={token} popular={popular} bbox={bbox} near={near} />
       </Suspense>
     </>
   );

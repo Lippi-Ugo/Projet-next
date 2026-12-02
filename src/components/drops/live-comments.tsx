@@ -11,7 +11,7 @@ export function LiveComments({ dropId }: { dropId: number }) {
   });
 
   useRealtimeEvent("comment:updated", ({ comment }) => {
-    if (comment.dropId === dropId && comment.deleted) router.refresh();
+    if (comment.dropId === dropId) router.refresh();
   });
 
   useRealtimeEvent("comment:deleted", (data) => {

@@ -1,10 +1,28 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRealtimeEvent } from "@/hooks/use-realtime-event";
 import { DropCard } from "@/app/drops/drop-card";
 import { DropLocation } from "@/components/drops/drop-location";
 import { DropsMap } from "@/components/map/DropsMap";
 import type { Category, Drop } from "@/lib/api/types";
+
+export function LiveDrops({ dropIds }: { dropIds: number[] }) {
+  const router = useRouter();
+  useRealtimeEvent("drop:created", () => router.refresh());
+  useRealtimeEvent("drop:deleted", () => router.refresh());
+  useRealtimeEvent("comment:created", ({ comment }) => {
+    if (dropIds.includes(comment.dropId)) router.refresh();
+  });
+  useRealtimeEvent("comment:updated", ({ comment }) => {
+    if (comment.deleted && dropIds.includes(comment.dropId)) router.refresh();
+  });
+  useRealtimeEvent("comment:deleted", ({ dropId }) => {
+    if (dropIds.includes(dropId)) router.refresh();
+  });
+  return null;
+}
 
 export function DropsExplorer({ drops, categories }: { drops: Drop[]; categories: Category[] }) {
   const [activeId, setActiveId] = useState<number | null>(null);
