@@ -1,11 +1,11 @@
-import Image from "next/image";
+import { DropImage } from "../drop-card";
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { apiGet } from "@/lib/api/client";
-import type { Category, CommentPage, Drop } from "@/lib/api/types";
+import type { Category, Comment, CommentPage, Drop } from "@/lib/api/types";
 import { requireSession } from "@/lib/session";
-import { LikeButton } from "@/components/LikeButton";
+import { CommentReactions, LikeButton } from "@/components/LikeButton";
 import { PresenceWidget } from "@/components/PresenceWidget";
 import { DeleteCommentDialog } from "@/components/drops/delete-comment-dialog";
 import { UserProfileLink } from "@/components/users/user-profile-link";
@@ -13,9 +13,14 @@ import { DropLocation } from "@/components/drops/drop-location";
 import { LiveComments } from "@/components/drops/live-comments";
 import { DropLocationMap } from "@/components/map/DropLocationMap";
 import { Badge } from "@/components/ui/badge";
-import { CommentFields } from "./comment-form";
+import { CommentForm } from "./comment-form";
 import { DeleteDropDialog } from "@/components/drops/delete-drop-dialog";
-import { addComment } from "../actions";
+
+type CommentSearch = {
+  commentsPage?: string | string[];
+  thread?: string;
+  repliesPage?: string;
+};
 
 const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
   dateStyle: "long",
@@ -27,7 +32,7 @@ export const metadata = {
   title: "Détail d’un drop",
 };
 
-export default function DropPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ commentsPage?: string | string[] }> }) {
+export default function DropPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<CommentSearch> }) {
   return (
     <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
       <Suspense
@@ -43,7 +48,7 @@ export default function DropPage({ params, searchParams }: { params: Promise<{ i
   );
 }
 
-async function DropContent({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ commentsPage?: string | string[] }> }) {
+async function DropContent({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<CommentSearch> }) {
   const { id } = await params;
   if (!/^[1-9]\d*$/.test(id)) notFound();
 
@@ -141,16 +146,8 @@ async function DropContent({ params, searchParams }: { params: Promise<{ id: str
             </p>
           )}
 
-          {drop.imageUrl && (
-            <Image
-              src={drop.imageUrl}
-              alt={`Image du drop « ${drop.title} »`}
-              width={1200}
-              height={800}
-              unoptimized
-              sizes="(max-width: 640px) 100vw, 768px"
-              className="mt-6 max-h-144 w-full rounded-2xl bg-zinc-100 object-contain dark:bg-zinc-800"
-            />
+          {(drop.imageUrl || drop.category === "photo") && (
+            <DropImage src={drop.imageUrl} title={drop.title} className="mt-6 max-h-144" />
           )}
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-200 pt-5 dark:border-zinc-800">
@@ -159,15 +156,14 @@ async function DropContent({ params, searchParams }: { params: Promise<{ id: str
                 {drop.commentsCount} commentaire
                 {drop.commentsCount === 1 ? "" : "s"}
               </span>
-              <a href="#localisation" className="rounded-lg bg-zinc-100 px-3 py-2 underline underline-offset-4 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700">
-                Localisation
-              </a>
             </div>
             <LikeButton
               dropId={drop.id}
               key={drop.id}
               liked={drop.likedByMe}
+              disliked={drop.dislikedByMe}
               likesCount={drop.likesCount}
+              dislikesCount={drop.dislikesCount}
             />
           </div>
         </div>
@@ -198,9 +194,7 @@ async function DropContent({ params, searchParams }: { params: Promise<{ id: str
           </p>
         </div>
 
-        <form action={addComment.bind(null, drop.id)} className="space-y-3 border-b border-zinc-200 py-5 dark:border-zinc-800">
-          <CommentFields />
-        </form>
+        <CommentForm dropId={drop.id} />
 
         {comments.items.length === 0 ? (
           <p className="py-8 text-sm text-zinc-600 dark:text-zinc-400">
@@ -209,38 +203,17 @@ async function DropContent({ params, searchParams }: { params: Promise<{ id: str
         ) : (
           <ol className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {comments.items.map((comment) => (
-              <li key={comment.id} className="py-5 first:pt-5">
-                <article>
-                  <header className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 wrap-anywhere text-sm font-semibold text-zinc-950 dark:text-zinc-100">
-                        <span>{comment.author.displayName}</span>
-                        {!comment.deleted && (
-                          <span className="font-normal text-zinc-600 dark:text-zinc-400">
-                            @{comment.author.username}
-                          </span>
-                        )}
-                        {comment.isMine && (
-                          <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                            Vous
-                          </span>
-                        )}
-                      </p>
-                      <time
-                        dateTime={comment.createdAt}
-                        className="mt-1 block text-xs text-zinc-600 dark:text-zinc-400"
-                      >
-                        {dateFormatter.format(new Date(comment.createdAt))}
-                      </time>
-                    </div>
-                    {comment.isMine && <DeleteCommentDialog commentId={comment.id} />}
-                  </header>
-                  {!comment.deleted && (
-                    <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm leading-6 text-zinc-800 dark:text-zinc-200">
-                      {comment.content}
-                    </p>
-                  )}
-                </article>
+              <li key={comment.id} id={`comment-${comment.id}`} className="scroll-mt-4 py-5">
+                <CommentItem comment={comment} />
+                {query.thread === String(comment.id) ? (
+                  <Suspense fallback={<p role="status" className="mt-3 text-sm">Chargement des réponses…</p>}>
+                    <CommentThread comment={comment} commentsPage={commentsPage} rawPage={query.repliesPage} token={token} />
+                  </Suspense>
+                ) : (
+                  <Link href={threadHref(drop.id, commentsPage, comment.id, 1, true)} prefetch={false} aria-expanded={false} className={threadLinkClass}>
+                    {comment.repliesCount > 0 ? `Voir les réponses (${comment.repliesCount})` : "Répondre"}
+                  </Link>
+                )}
               </li>
             ))}
           </ol>
@@ -278,5 +251,95 @@ async function DropContent({ params, searchParams }: { params: Promise<{ id: str
         )}
       </section>
     </>
+  );
+}
+
+
+const threadLinkClass = "inline-flex min-h-10 items-center rounded-sm text-sm font-medium underline focus-visible:outline-2 focus-visible:outline-offset-2";
+
+function threadHref(dropId: number, commentsPage: number, commentId: number, repliesPage: number, open: boolean) {
+  const params = new URLSearchParams();
+  if (commentsPage > 1) params.set("commentsPage", String(commentsPage));
+  if (open) params.set("thread", String(commentId));
+  if (open && repliesPage > 1) params.set("repliesPage", String(repliesPage));
+  const query = params.size ? `?${params}` : "";
+  return `/drops/${dropId}${query}#comment-${commentId}`;
+}
+
+async function CommentThread({ comment, commentsPage, rawPage, token }: {
+  comment: Comment;
+  commentsPage: number;
+  rawPage?: string;
+  token: string;
+}) {
+  const requestedPage = Number(rawPage ?? "1");
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const replies = await apiGet<CommentPage>(`/comments/${comment.id}/replies?page=${page}`, token);
+  const lastPage = Math.max(1, replies.totalPages);
+  const pageHref = (nextPage: number) => threadHref(comment.dropId, commentsPage, comment.id, nextPage, true);
+  if (page > lastPage) redirect(pageHref(lastPage));
+
+  return (
+    <section aria-label={`Réponses au commentaire de ${comment.author.displayName}`} className="ml-2 mt-3 border-l border-border pl-4">
+      <Link href={threadHref(comment.dropId, commentsPage, comment.id, 1, false)} aria-expanded className={threadLinkClass}>
+        Masquer les réponses
+      </Link>
+      {replies.items.length ? (
+        <ol className="space-y-4 pb-4">
+          {replies.items.map((reply) => <li key={reply.id}><CommentItem comment={reply} /></li>)}
+        </ol>
+      ) : (
+        <p className="py-2 text-sm text-muted-foreground">Aucune réponse pour le moment.</p>
+      )}
+      {lastPage > 1 && (
+        <nav aria-label="Pagination des réponses" className="flex flex-wrap items-center gap-3 text-sm">
+          {page > 1 && <Link href={pageHref(page - 1)} className={threadLinkClass}>Réponses précédentes</Link>}
+          <span>Page {page} sur {lastPage}</span>
+          {page < lastPage && <Link href={pageHref(page + 1)} className={threadLinkClass}>Réponses suivantes</Link>}
+        </nav>
+      )}
+      <CommentForm dropId={comment.dropId} parentId={comment.id} />
+    </section>
+  );
+}
+
+function CommentItem({ comment }: { comment: Comment }) {
+  return (
+    <article>
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 wrap-anywhere text-sm font-semibold text-zinc-950 dark:text-zinc-100">
+            <span>{comment.author.displayName}</span>
+            {!comment.deleted && (
+              <span className="font-normal text-zinc-600 dark:text-zinc-400">
+                @{comment.author.username}
+              </span>
+            )}
+            {comment.isMine && (
+              <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                Vous
+              </span>
+            )}
+          </p>
+          <time
+            dateTime={comment.createdAt}
+            className="mt-1 block text-xs text-zinc-600 dark:text-zinc-400"
+          >
+            {dateFormatter.format(new Date(comment.createdAt))}
+          </time>
+        </div>
+        {comment.isMine && !comment.deleted && <DeleteCommentDialog commentId={comment.id} />}
+      </header>
+      {comment.deleted ? (
+        <p className="mt-2 text-sm text-muted-foreground">Commentaire supprimé.</p>
+      ) : (
+        <>
+          <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm leading-6 text-zinc-800 dark:text-zinc-200">
+            {comment.content}
+          </p>
+          <CommentReactions comment={comment} />
+        </>
+      )}
+    </article>
   );
 }

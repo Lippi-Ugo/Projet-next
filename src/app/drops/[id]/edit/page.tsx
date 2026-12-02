@@ -5,8 +5,7 @@ import { apiGet } from "@/lib/api/client";
 import type { Category, Drop } from "@/lib/api/types";
 import { requireSession } from "@/lib/session";
 import { updateDrop } from "../../actions";
-import { DropFields } from "@/components/drops/drop-form";
-import { EditDropForm } from "@/components/drops/edit-drop-form";
+import { DropForm } from "@/components/drops/drop-form";
 
 export const metadata = { title: "Modifier un drop" };
 
@@ -24,9 +23,7 @@ async function EditDropContent({ params }: { params: Promise<{ id: string }> }) 
   return (
     <>
       <div className="mb-4">{back}</div>
-      <EditDropForm key={`${drop.id}:${drop.updatedAt}:${drop.category}`} action={updateDrop.bind(null, drop)}>
-        <DropFields categories={categories} drop={drop} />
-      </EditDropForm>
+      <DropForm key={`${drop.id}:${drop.updatedAt}:${drop.category}`} action={updateDrop.bind(null, drop)} categories={categories} drop={drop} />
     </>
   );
 }
